@@ -44,3 +44,8 @@
 - **Context**: Phase 4 inspects arbitrary local repositories that may contain `.env` secrets, symlinks, large binaries, or prompt-injection text.
 - **Decision**: Enforce `Path.resolve().is_relative_to(root)`, default sensitive-file/dir exclusions, `shell=False` Git subprocesses, SHA-256 AST caching, and `[UNTRUSTED REPOSITORY DATA]` framing in `ContextService` and `/api/workspace/{id}/review`.
 - **Consequences**: Safe local codebase inspection without autonomous file modification or secret leakage.
+
+## ADR-010: Modular Starter Repositories, Optional VS Code & Monaco Editor
+- **Context**: Phase 6 transforms FORGE from a chat/task tracker into an integrated engineering workspace where learners edit real codebases.
+- **Decision**: Store starter codebases in `FORGE_WORKSPACE/assignments/<TICKET_KEY>/` from validated Python template specs (`app/starter_templates/`), initialize a local Git repo for real diffing, never overwrite existing learner files, keep VS Code integration optional with strict binary/path validation (`shell=False`), and embed `@monaco-editor/react` for in-browser editing backed by `PUT /api/workspace/{id}/file`.
+- **Consequences**: Works seamlessly both with local VS Code and standalone in the browser while preserving local-first security boundaries.

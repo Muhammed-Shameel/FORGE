@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { CheckCircle2, RefreshCw, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CheckCircle2, Code2, RefreshCw, Save, XCircle } from "lucide-react";
 import { forgeApi } from "../api/client";
-import type { ConnectionTestResult, SafeSettings } from "../types/forge";
+import type { ConnectionTestResult, SafeSettings, VSCodeStatus } from "../types/forge";
 
 interface SettingsPageProps {
   settings: SafeSettings | null;
@@ -10,6 +10,34 @@ interface SettingsPageProps {
 export function SettingsPage({ settings }: SettingsPageProps) {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
+  const [vscodeStatus, setVscodeStatus] = useState<VSCodeStatus | null>(null);
+  const [vscodeInput, setVscodeInput] = useState("");
+  const [vscodeSaving, setVscodeSaving] = useState(false);
+  const [vscodeMsg, setVscodeMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    void forgeApi
+      .getVSCodeStatus()
+      .then((st) => {
+        setVscodeStatus(st);
+        setVscodeInput(st.configured_path || "");
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSaveVSCode = async () => {
+    setVscodeSaving(true);
+    setVscodeMsg(null);
+    try {
+      const updated = await forgeApi.configureVSCodePath(vscodeInput);
+      setVscodeStatus(updated);
+      setVscodeMsg(updated.message);
+    } catch (err) {
+      setVscodeMsg(err instanceof Error ? err.message : "Failed to save VS Code path.");
+    } finally {
+      setVscodeSaving(false);
+    }
+  };
 
   const handleTestConnection = async () => {
     setTesting(true);
@@ -107,6 +135,61 @@ export function SettingsPage({ settings }: SettingsPageProps) {
             </div>
           )}
         </div>
+      </div>
+
+      {/* VS Code Integration Settings */}
+      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Code2 className="h-4 w-4 text-amber-400" />
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
+              VS Code Integration (Optional)
+            </h2>
+          </div>
+          {vscodeStatus && (
+            <span
+              className={`rounded px-2 py-0.5 text-xs font-medium ${
+                vscodeStatus.available
+                  ? "bg-emerald-500/15 text-emerald-300"
+                  : "bg-amber-500/15 text-amber-300"
+              }`}
+            >
+              {vscodeStatus.available ? `Detected (${vscodeStatus.source})` : "Not Detected"}
+            </span>
+          )}
+        </div>
+
+        <p className="text-xs text-slate-400">
+          FORGE can automatically open assignment workspaces in your local VS Code. Leave blank for automatic detection, or specify the full path to <code>Code.exe</code> / <code>code</code>.
+        </p>
+
+        {vscodeStatus?.executable_path && (
+          <div className="rounded-md border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs font-mono text-slate-300">
+            Active executable: {vscodeStatus.executable_path}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={vscodeInput}
+            onChange={(e) => setVscodeInput(e.target.value)}
+            placeholder="e.g. C:\Users\You\AppData\Local\Programs\Microsoft VS Code\Code.exe"
+            className="flex-1 min-w-[260px] rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-amber-500 focus:outline-none"
+          />
+          <button
+            onClick={() => void handleSaveVSCode()}
+            disabled={vscodeSaving}
+            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {vscodeSaving ? "Saving..." : "Save & Verify"}
+          </button>
+        </div>
+
+        {(vscodeMsg || vscodeStatus?.message) && (
+          <p className="text-xs text-slate-400">{vscodeMsg ?? vscodeStatus?.message}</p>
+        )}
       </div>
     </div>
   );

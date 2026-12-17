@@ -214,8 +214,54 @@ export interface EngineeringTask {
   hints_used_count: number;
   max_hint_level_used: number;
   workflow_stage: string;
+  assignment_category: string;
+  starter_template_slug: string | null;
+  workspace_id: number | null;
+  workspace_path: string | null;
+  run_instructions: string;
+  next_action: NextAction | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface NextAction {
+  stage_number: number;
+  stage_key: string;
+  stage_title: string;
+  objective: string;
+  next_action: string;
+  cta_label: string;
+  cta_action: string;
+  target_file: string | null;
+}
+
+export interface StartWorkingResult {
+  task: EngineeringTask;
+  workspace_id: number;
+  workspace_path: string;
+  vscode_opened: boolean;
+  vscode_message: string;
+}
+
+export interface RunTestsResult {
+  test_run: TaskTestRun;
+  exit_code: number;
+  timed_out: boolean;
+}
+
+export interface VSCodeStatus {
+  available: boolean;
+  executable_path: string | null;
+  configured_path: string;
+  source: string;
+  message: string;
+}
+
+export interface VSCodeOpenResult {
+  opened: boolean;
+  workspace_path: string;
+  executable_path: string | null;
+  message: string;
 }
 
 export interface TaskPlan {

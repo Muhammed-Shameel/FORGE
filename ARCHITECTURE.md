@@ -16,7 +16,9 @@ FORGE is a local-first AI/ML Engineering Mentor built as a decoupled client-serv
 │  Routes: /health, /mentor, /memory, /sessions, /tasks,   │
 │          /workspace                                      │
 │  Services: Mentor, Gemini, Context, Memory, Session,     │
-│            Task, Repo (AST, Search, Read-Only Git)       │
+│            Task, Repo (AST, Search, Git),                │
+│            StarterRepo, VSCode                           │
+│  Templates: Modular starter codebases (starter_templates/)│
 │  Prompts: Modular versioned templates (app/prompts/)     │
 └──────────────┬───────────────────────────┬───────────────┘
                │                           │
@@ -43,7 +45,8 @@ SeniorAI/
 │   │   ├── models/           # ORM models (SQLite tables)
 │   │   ├── prompts/          # Modular, versioned prompt templates
 │   │   ├── schemas/          # Pydantic request/response schemas
-│   │   ├── services/         # Business logic (GeminiService, MentorService)
+│   │   ├── services/         # Business logic (Gemini, Mentor, StarterRepo, VSCode)
+│   │   ├── starter_templates/# Validated starter codebase templates
 │   │   └── main.py           # FastAPI application entrypoint
 │   ├── tests/                # Pytest test suite
 │   └── requirements.txt

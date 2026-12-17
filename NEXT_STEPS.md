@@ -1,14 +1,15 @@
 # Next Steps
 
-## Current Milestone: Start Phase 5 — Advanced Training
-Phase 4 (Engineering Workspace, Repository Intelligence & Live Application Launch) is complete and verified.
+## Completed in Phase 6
+- Starter repository template system (`FORGE_WORKSPACE/assignments/`).
+- Optional local VS Code integration + built-in Monaco code editor.
+- Guided 7-stage workflow with deterministic `next_action` derivation and controlled workspace test runner.
+- Redesigned Engineering Home dashboard and continuous 3-panel Engineering Workspace.
 
-### Phase 5 Action Items
-1. **Skill Dependency Graph & Spaced Repetition**:
-   - Visualize skill prerequisites and revision priorities; schedule periodic revision exercises for weak or decaying competencies.
+## Remaining / Future Milestones
+1. **AI-Customized Starter Repositories**:
+   - Allow Gemini to generate task-specific starter files validated through `validate_project_files()` before materialization.
 2. **Research Paper & Experiment Reproduction Workflows**:
    - Structured paper-reading notes, hypothesis tracking, seed/config logging, and ablation comparison templates.
-3. **Model Training & Evaluation Exercises**:
-   - Guided evaluation-metric and latency/memory-bottleneck debugging exercises linked to real workspace files.
-4. **End-to-End Browser & Integration Tests**:
-   - Add Playwright or automated E2E UI verification alongside `pytest`.
+3. **End-to-End Browser Automation Tests**:
+   - Automated Playwright E2E suite covering ticket-to-workspace-to-review completion.

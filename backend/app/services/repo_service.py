@@ -460,6 +460,33 @@ class RepoService:
             ast_summary=ast_summary,
         )
 
+    def write_file(self, db: Session, workspace_id: int, rel_path: str, content: str) -> FileContentOut:
+        ws = self._get_ws(db, workspace_id)
+        target = self._resolve_safe_path(db, ws, rel_path, must_exist=False)
+
+        if target.name == ".forge_project.json":
+            self._audit(db, ws.id, "blocked_readonly_write", rel_path, "Attempted write to .forge_project.json")
+            raise WorkspaceSecurityError("FORGE project metadata file is read-only.")
+
+        if len(content.encode("utf-8")) > ws.max_file_bytes:
+            self._audit(db, ws.id, "blocked_oversized_write", rel_path, f"Exceeded {ws.max_file_bytes} bytes")
+            raise WorkspaceError(f"File content exceeds max size limit ({ws.max_file_bytes} bytes).")
+
+        if target.exists() and target.is_dir():
+            raise WorkspaceError(f"Cannot overwrite a directory with a file: {rel_path}")
+
+        try:
+            # Ensure parent directories exist
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        except Exception as exc:
+            self._audit(db, ws.id, "write_error", rel_path, str(exc))
+            raise WorkspaceError(f"Failed to write file {rel_path}: {str(exc)}")
+
+        self._audit(db, ws.id, "write_file", rel_path, f"{len(content)} chars")
+        # Reuse read_file to return consistent schema + handle AST/SHA updates
+        return self.read_file(db, workspace_id, rel_path)
+
     # --- Local Code Search ---
 
     def search_code(

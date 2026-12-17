@@ -42,3 +42,6 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+
+# FORGE generated learner assignment workspaces
+FORGE_WORKSPACE/assignments/

@@ -122,3 +122,28 @@ class CodeReviewOut(BaseModel):
     suggested_improvements: list[str] = Field(default_factory=list)
     questions_for_learner: list[str] = Field(default_factory=list)
     overall_assessment: str
+
+
+class FileSaveRequest(BaseModel):
+    path: str = Field(..., min_length=1)
+    content: str
+
+
+class VSCodeStatusOut(BaseModel):
+    available: bool
+    executable_path: str | None = None
+    configured_path: str = ""
+    source: str
+    message: str
+
+
+class VSCodeConfigRequest(BaseModel):
+    executable_path: str = Field(default="", max_length=512)
+
+
+class VSCodeOpenOut(BaseModel):
+    opened: bool
+    workspace_path: str
+    executable_path: str | None = None
+    message: str
+

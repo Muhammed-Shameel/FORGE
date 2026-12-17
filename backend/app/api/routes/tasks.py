@@ -10,6 +10,8 @@ from app.schemas.tasks import (
     CurriculumTrackOut,
     EngineeringTaskOut,
     InvestigationUpdateRequest,
+    RunTestsOut,
+    StartWorkingOut,
     TaskDetailOut,
     TaskGenerateRequest,
     TaskHintOut,
@@ -141,6 +143,31 @@ def evaluate_teach_back(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except GeminiServiceError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.post("/tasks/{task_id}/start-working", response_model=StartWorkingOut)
+def start_working(
+    task_id: int,
+    open_vscode: bool = Query(default=True),
+    db: Session = Depends(get_db),
+    task_service: TaskService = Depends(get_task_service),
+) -> StartWorkingOut:
+    try:
+        return task_service.start_working(db, task_id, open_vscode=open_vscode)
+    except TaskWorkflowError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/tasks/{task_id}/run-tests", response_model=RunTestsOut)
+def run_workspace_tests(
+    task_id: int,
+    db: Session = Depends(get_db),
+    task_service: TaskService = Depends(get_task_service),
+) -> RunTestsOut:
+    try:
+        return task_service.run_workspace_tests(db, task_id)
+    except TaskWorkflowError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.get("/tasks/{task_id}", response_model=TaskDetailOut)

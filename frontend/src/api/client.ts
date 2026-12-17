@@ -27,8 +27,12 @@ import type {
   FileContent,
   GitDiff,
   GitStatus,
+  RunTestsResult,
   SearchMatch,
+  StartWorkingResult,
   TreeNode,
+  VSCodeOpenResult,
+  VSCodeStatus,
   WorkspaceRegistration,
 } from "../types/forge";
 
@@ -209,6 +213,15 @@ export const forgeApi = {
       method: "POST",
       body: JSON.stringify({ answers }),
     }),
+  startWorking: (taskId: number, openVscode = true) =>
+    request<StartWorkingResult>(
+      `/tasks/${taskId}/start-working?open_vscode=${openVscode ? "true" : "false"}`,
+      { method: "POST" }
+    ),
+  runWorkspaceTests: (taskId: number) =>
+    request<RunTestsResult>(`/tasks/${taskId}/run-tests`, {
+      method: "POST",
+    }),
   // Workspaces, Repo Explorer, Git & Code Review
   getWorkspaces: () => request<WorkspaceRegistration[]>("/workspace"),
   registerWorkspace: (name: string, root_path: string) =>
@@ -226,6 +239,21 @@ export const forgeApi = {
     request<TreeNode>(`/workspace/${id}/tree`),
   readWorkspaceFile: (id: number, path: string) =>
     request<FileContent>(`/workspace/${id}/file?path=${encodeURIComponent(path)}`),
+  saveWorkspaceFile: (id: number, path: string, content: string) =>
+    request<FileContent>(`/workspace/${id}/file`, {
+      method: "PUT",
+      body: JSON.stringify({ path, content }),
+    }),
+  getVSCodeStatus: () => request<VSCodeStatus>("/workspace/vscode/status"),
+  configureVSCodePath: (executable_path: string) =>
+    request<VSCodeStatus>("/workspace/vscode/config", {
+      method: "PUT",
+      body: JSON.stringify({ executable_path }),
+    }),
+  openInVSCode: (id: number) =>
+    request<VSCodeOpenResult>(`/workspace/${id}/open-vscode`, {
+      method: "POST",
+    }),
   searchWorkspace: (id: number, q: string) =>
     request<SearchMatch[]>(`/workspace/${id}/search?q=${encodeURIComponent(q)}`),
   getGitStatus: (id: number) =>

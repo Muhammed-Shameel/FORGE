@@ -25,6 +25,7 @@ def init_db() -> None:
     import app.models.memory  # noqa: F401
     import app.models.tasks  # noqa: F401
     import app.models.workspace  # noqa: F401
+    import app.models.skills  # noqa: F401
     from app.services.memory_service import seed_initial_memory
     from app.services.task_service import seed_curriculum
 
@@ -42,6 +43,20 @@ def init_db() -> None:
                     "ALTER TABLE engineering_tasks ADD COLUMN workflow_stage VARCHAR(64) DEFAULT '1_ticket_assignment' NOT NULL"
                 )
             )
+        if "assignment_category" not in task_cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE engineering_tasks ADD COLUMN assignment_category VARCHAR(64) DEFAULT 'debugging' NOT NULL"
+                )
+            )
+        if "starter_template_slug" not in task_cols:
+            conn.execute(text("ALTER TABLE engineering_tasks ADD COLUMN starter_template_slug VARCHAR(64)"))
+        if "workspace_id" not in task_cols:
+            conn.execute(text("ALTER TABLE engineering_tasks ADD COLUMN workspace_id INTEGER"))
+        if "workspace_path" not in task_cols:
+            conn.execute(text("ALTER TABLE engineering_tasks ADD COLUMN workspace_path VARCHAR(512)"))
+        if "run_instructions" not in task_cols:
+            conn.execute(text("ALTER TABLE engineering_tasks ADD COLUMN run_instructions TEXT DEFAULT '' NOT NULL"))
 
     with SessionLocal() as db:
         seed_initial_memory(db)

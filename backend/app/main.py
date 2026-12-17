@@ -6,7 +6,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import health, memory, mentor, sessions, settings as settings_routes, tasks, workspace
+from app.api.routes import health, memory, mentor, sessions, settings as settings_routes, skills, tasks, workspace
 from app.core.config import get_settings
 from app.core.logging import setup_logging
 from app.db.session import init_db
@@ -48,6 +48,7 @@ def create_app() -> FastAPI:
     app.include_router(memory.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
     app.include_router(tasks.router, prefix="/api")
+    app.include_router(skills.router, prefix="/api")
     app.include_router(workspace.router, prefix="/api")
     app.include_router(settings_routes.router, prefix="/api")
 

@@ -54,3 +54,15 @@ class WorkspaceAuditLog(Base):
     target_path: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     details: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, nullable=False)
+
+
+class AppPreference(Base):
+    """Key-value store for local-first user preferences (e.g. VS Code executable path)."""
+
+    __tablename__ = "app_preferences"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, nullable=False
+    )

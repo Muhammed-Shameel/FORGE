@@ -12,16 +12,25 @@ from app.schemas.workspace import (
     CodeReviewOut,
     CodeReviewRequest,
     FileContentOut,
+    FileSaveRequest,
     GitDiffOut,
     GitStatusOut,
     SearchMatchOut,
     TreeNodeOut,
+    VSCodeConfigRequest,
+    VSCodeOpenOut,
+    VSCodeStatusOut,
     WorkspaceExclusionsUpdate,
     WorkspaceOut,
     WorkspaceRegisterRequest,
 )
 from app.services.gemini_service import GeminiService, GeminiServiceError
 from app.services.repo_service import RepoService, WorkspaceError, WorkspaceSecurityError
+from app.services.vscode_service import (
+    detect_vscode,
+    open_workspace_in_vscode,
+    set_configured_vscode_path,
+)
 
 router = APIRouter(prefix="/workspace", tags=["workspace"])
 
@@ -40,6 +49,41 @@ def list_workspaces(
     repo_service: RepoService = Depends(get_repo_service),
 ) -> list[WorkspaceOut]:
     return repo_service.list_workspaces(db)
+
+
+@router.get("/vscode/status", response_model=VSCodeStatusOut)
+def get_vscode_status(
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> VSCodeStatusOut:
+    info = detect_vscode(db, settings)
+    return VSCodeStatusOut(
+        available=info.available,
+        executable_path=info.executable_path,
+        configured_path=info.configured_path,
+        source=info.source,
+        message=info.message,
+    )
+
+
+@router.put("/vscode/config", response_model=VSCodeStatusOut)
+def configure_vscode_path(
+    payload: VSCodeConfigRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> VSCodeStatusOut:
+    try:
+        set_configured_vscode_path(db, payload.executable_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    info = detect_vscode(db, settings)
+    return VSCodeStatusOut(
+        available=info.available,
+        executable_path=info.executable_path,
+        configured_path=info.configured_path,
+        source=info.source,
+        message=info.message,
+    )
 
 
 @router.post("", response_model=WorkspaceOut)
@@ -117,6 +161,46 @@ def read_workspace_file(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except WorkspaceError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.put("/{workspace_id}/file", response_model=FileContentOut)
+def save_workspace_file(
+    workspace_id: int,
+    payload: FileSaveRequest,
+    db: Session = Depends(get_db),
+    repo_service: RepoService = Depends(get_repo_service),
+) -> FileContentOut:
+    try:
+        return repo_service.write_file(db, workspace_id, payload.path, payload.content)
+    except WorkspaceSecurityError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/{workspace_id}/open-vscode", response_model=VSCodeOpenOut)
+def open_in_vscode(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    repo_service: RepoService = Depends(get_repo_service),
+    settings: Settings = Depends(get_settings),
+) -> VSCodeOpenOut:
+    try:
+        workspaces = repo_service.list_workspaces(db)
+        ws = next((w for w in workspaces if w.id == workspace_id), None)
+        if ws is None:
+            raise WorkspaceError(f"Workspace {workspace_id} not found.")
+        res = open_workspace_in_vscode(db, settings, ws.root_path)
+        return VSCodeOpenOut(
+            opened=res.opened,
+            workspace_path=res.workspace_path,
+            executable_path=res.executable_path,
+            message=res.message,
+        )
+    except WorkspaceSecurityError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.get("/{workspace_id}/search", response_model=list[SearchMatchOut])

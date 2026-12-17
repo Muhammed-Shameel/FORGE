@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     context_max_chars: int = 6000
     context_max_summary_chars: int = 800
 
+    # Local-first engineering workspace & editor integration
+    forge_workspace_dir: str = str(PROJECT_ROOT / "FORGE_WORKSPACE")
+    vscode_path: str = ""
+    test_execution_timeout_seconds: int = 20
+
     @property
     def is_gemini_configured(self) -> bool:
         """Return True if a non-empty Gemini API key is present."""

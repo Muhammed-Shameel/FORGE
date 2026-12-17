@@ -15,18 +15,19 @@ import { MentorWorkspace } from "./pages/MentorWorkspace";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TaskBoardPage } from "./pages/TaskBoardPage";
 import type {
-  ActiveTask,
+  EngineeringTask,
   HealthStatus,
   LearningSession,
   MentorMessage,
   MentorStats,
   NavSection,
   SafeSettings,
+  Skill,
 } from "./types/forge";
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard; phase?: string }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "workspace", label: "Mentor Workspace", icon: MessageSquareCode },
+const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: "dashboard", label: "Engineering Home", icon: LayoutDashboard },
+  { id: "workspace", label: "Engineering Workspace", icon: MessageSquareCode },
   { id: "tasks", label: "Task Board", icon: ClipboardList },
   { id: "profile", label: "Learning Profile", icon: UserCheck },
   { id: "journal", label: "Engineering Journal", icon: BookOpen },
@@ -40,26 +41,35 @@ export function App() {
   const [stats, setStats] = useState<MentorStats | null>(null);
   const [messages, setMessages] = useState<MentorMessage[]>([]);
   const [currentSession, setCurrentSession] = useState<LearningSession | null>(null);
-  const [activeTask, setActiveTask] = useState<ActiveTask | null>(null);
+  const [tasks, setTasks] = useState<EngineeringTask[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
   const [sessionGreeting, setSessionGreeting] = useState<string | null>(null);
   const [backendError, setBackendError] = useState<string | null>(null);
 
+  const refreshTasks = useCallback(async () => {
+    const tList = await forgeApi.getTasks();
+    setTasks(tList);
+  }, []);
+
   const loadInitialData = useCallback(async () => {
     try {
-      const [h, s, st, hist, sess, task] = await Promise.all([
+      const [h, s, st, hist, sess, tList, skList] = await Promise.all([
         forgeApi.getHealth(),
         forgeApi.getSettings(),
         forgeApi.getStats(),
         forgeApi.getHistory(50),
         forgeApi.getCurrentSession(),
-        forgeApi.getActiveTask(),
+        forgeApi.getTasks(),
+        forgeApi.getSkills(),
       ]);
       setHealth(h);
       setSettings(s);
       setStats(st);
       setMessages(hist);
       setCurrentSession(sess);
-      setActiveTask(task);
+      setTasks(tList);
+      setSkills(skList);
       setBackendError(null);
     } catch (err) {
       setBackendError(
@@ -81,6 +91,18 @@ export function App() {
     const ended = await forgeApi.endSession();
     setCurrentSession(ended);
     setSessionGreeting(ended.summary ?? "Session ended.");
+  };
+
+  const handleStartWorking = async (taskId: number, openVscode = true) => {
+    await forgeApi.startWorking(taskId, openVscode);
+    await refreshTasks();
+    setSelectedTaskId(taskId);
+    setActiveSection("workspace");
+  };
+
+  const handleOpenTaskWorkspace = (taskId: number) => {
+    setSelectedTaskId(taskId);
+    setActiveSection("workspace");
   };
 
   useEffect(() => {
@@ -118,21 +140,14 @@ export function App() {
               <button
                 key={item.id}
                 onClick={() => setActiveSection(item.id)}
-                className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition ${
+                className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition ${
                   isActive
                     ? "bg-slate-800 text-amber-400"
                     : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </span>
-                {item.phase && (
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-500">
-                    {item.phase}
-                  </span>
-                )}
+                <Icon className="h-4 w-4" />
+                {item.label}
               </button>
             );
           })}
@@ -154,10 +169,13 @@ export function App() {
             stats={stats}
             recentMessages={messages}
             currentSession={currentSession}
-            activeTask={activeTask}
+            tasks={tasks}
+            skills={skills}
             sessionGreeting={sessionGreeting}
             onResumeSession={() => void handleResumeSession()}
             onEndSession={() => void handleEndSession()}
+            onStartWorking={handleStartWorking}
+            onOpenTaskWorkspace={handleOpenTaskWorkspace}
             onNavigate={setActiveSection}
           />
         )}
@@ -166,6 +184,10 @@ export function App() {
           <MentorWorkspace
             geminiConfigured={health?.gemini_configured ?? false}
             messages={messages}
+            tasks={tasks}
+            selectedTaskId={selectedTaskId}
+            onSelectTask={setSelectedTaskId}
+            onTasksChanged={refreshTasks}
             onMessageSent={handleMessageSent}
           />
         )}

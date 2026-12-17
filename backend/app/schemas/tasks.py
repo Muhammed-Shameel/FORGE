@@ -172,8 +172,39 @@ class EngineeringTaskOut(BaseModel):
     hints_used_count: int
     max_hint_level_used: int
     workflow_stage: str = "1_ticket_assignment"
+    assignment_category: str = "debugging"
+    starter_template_slug: str | None = None
+    workspace_id: int | None = None
+    workspace_path: str | None = None
+    run_instructions: str = ""
+    next_action: "NextActionOut | None" = None
     created_at: datetime
     updated_at: datetime
+
+
+class NextActionOut(BaseModel):
+    stage_number: int
+    stage_key: str
+    stage_title: str
+    objective: str
+    next_action: str
+    cta_label: str
+    cta_action: str
+    target_file: str | None = None
+
+
+class StartWorkingOut(BaseModel):
+    task: EngineeringTaskOut
+    workspace_id: int
+    workspace_path: str
+    vscode_opened: bool
+    vscode_message: str
+
+
+class RunTestsOut(BaseModel):
+    test_run: "TaskTestRunOut"
+    exit_code: int
+    timed_out: bool = False
 
 
 class InvestigationUpdateRequest(BaseModel):

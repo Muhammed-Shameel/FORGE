@@ -87,6 +87,21 @@ class EngineeringTask(Base):
     workflow_stage: Mapped[str] = mapped_column(
         String(64), default="1_ticket_assignment", nullable=False
     )
+    assignment_category: Mapped[str] = mapped_column(
+        String(64), default="debugging", nullable=False
+    )
+    starter_template_slug: Mapped[str | None] = mapped_column(
+        String(64), nullable=True
+    )
+    workspace_id: Mapped[int | None] = mapped_column(
+        ForeignKey("workspaces.id"), nullable=True, index=True
+    )
+    workspace_path: Mapped[str | None] = mapped_column(
+        String(512), nullable=True
+    )
+    run_instructions: Mapped[str] = mapped_column(
+        Text, default="", nullable=False
+    )
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

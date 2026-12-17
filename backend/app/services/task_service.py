@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import subprocess
+import sys
+from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -36,6 +39,9 @@ from app.schemas.tasks import (
     GeneratedTaskPayload,
     GeneratedTeachBackEval,
     GeneratedTeachBackQuestions,
+    NextActionOut,
+    RunTestsOut,
+    StartWorkingOut,
     TaskDetailOut,
     TaskGenerateRequest,
     TaskHintOut,
@@ -52,6 +58,9 @@ from app.schemas.tasks import (
 from app.services.gemini_service import GeminiService, GeminiServiceError
 from app.services.memory_service import MemoryService
 from app.services.repo_service import RepoService
+from app.services.starter_repo_service import StarterRepoService
+from app.services.vscode_service import open_workspace_in_vscode
+from app.starter_templates import select_template_for_task
 
 logger = logging.getLogger(__name__)
 
@@ -209,21 +218,24 @@ def seed_curriculum(db: Session) -> None:
                     "Identify which columns are numeric vs categorical",
                 ]),
                 documentation_refs_json=_dumps_list(["scikit-learn SimpleImputer docs", "Pandas missing data guide"]),
-                relevant_files_json=_dumps_list(["src/data/preprocess.py", "tests/test_preprocess.py"]),
+                relevant_files_json=_dumps_list(["etl/imputer.py", "etl/schema.py", "tests/test_imputer.py"]),
                 implementation_requirements_json=_dumps_list([
                     "Fit imputer on training split only",
-                    "Use median for numeric and most_frequent for categorical columns",
+                    "Support mean and median strategies for numeric columns",
                 ]),
-                constraints_json=_dumps_list(["Do not mutate input DataFrame in place"]),
+                constraints_json=_dumps_list(["Do not mutate input records in place"]),
                 acceptance_criteria_json=_dumps_list([
                     "Missing values are handled consistently across train and inference",
-                    "Unit tests cover numeric, categorical, and all-NaN edge cases",
+                    "Unit tests cover mean, median, and transform-before-fit edge cases",
                 ]),
-                expected_deliverables_json=_dumps_list(["Updated preprocessing function", "Pytest edge-case tests"]),
-                verification_instructions="Run pytest on test_preprocess.py and paste test output.",
+                expected_deliverables_json=_dumps_list(["Updated TabularImputer class", "Pytest edge-case tests"]),
+                verification_instructions="Run pytest -v in the assignment workspace.",
                 estimated_effort="45 mins",
                 assessment_rubric_json=_dumps_list(["Correctness", "Leakage prevention", "Edge-case testing"]),
                 status="Available",
+                assignment_category="feature_implementation",
+                starter_template_slug="missing_value_imputer",
+                run_instructions="pytest -v",
             ),
             EngineeringTask(
                 ticket_key="FORGE-102",
@@ -249,21 +261,24 @@ def seed_curriculum(db: Session) -> None:
                     "Verify in_features of nn.Linear matches flattened tensor size",
                 ]),
                 documentation_refs_json=_dumps_list(["PyTorch Tensor.reshape vs view", "nn.Linear documentation"]),
-                relevant_files_json=_dumps_list(["src/models/classifier.py", "src/train.py"]),
+                relevant_files_json=_dumps_list(["trainer/loop.py", "tests/test_trainer.py"]),
                 implementation_requirements_json=_dumps_list([
-                    "Fix shape transformation in forward() without hardcoding batch_size",
-                    "Add shape assertion test for variable batch sizes",
+                    "Clear accumulated gradients before each backward pass",
+                    "Use eval() mode during evaluation",
                 ]),
-                constraints_json=_dumps_list(["Support batch_size=1 and batch_size=32"]),
+                constraints_json=_dumps_list(["Preserve existing function signatures"]),
                 acceptance_criteria_json=_dumps_list([
-                    "Forward pass succeeds for arbitrary batch sizes",
-                    "Learner explains why view(-1, ...) preserves batch dimension",
+                    "Gradients are zeroed before each optimizer step",
+                    "Model runs in eval mode during validation",
                 ]),
-                expected_deliverables_json=_dumps_list(["Fixed forward() method", "Shape verification test output"]),
-                verification_instructions="Run shape unit test with batch_size=1 and batch_size=16.",
+                expected_deliverables_json=_dumps_list(["Fixed training & eval loop", "Pytest verification output"]),
+                verification_instructions="Run pytest -v in the assignment workspace.",
                 estimated_effort="45 mins",
-                assessment_rubric_json=_dumps_list(["Shape reasoning", "No hardcoded batch size", "Verification"]),
+                assessment_rubric_json=_dumps_list(["Gradient hygiene", "Eval mode", "Verification"]),
                 status="Available",
+                assignment_category="deep_learning",
+                starter_template_slug="pytorch_training_bug",
+                run_instructions="pytest -v",
             ),
         ]
         db.add_all(starter_tasks)
@@ -288,7 +303,172 @@ class TaskService:
         self._gemini = gemini_service
         self._memory = memory_service or MemoryService()
 
-    def _to_out(self, task: EngineeringTask) -> EngineeringTaskOut:
+    def _derive_next_action(self, task: EngineeringTask, db: Session | None = None) -> NextActionOut:
+        """Deterministically derive the next recommended action from real task state."""
+        relevant = _loads_list(task.relevant_files_json)
+        first_file = relevant[0] if relevant else "README.md"
+
+        if task.status == "Completed":
+            return NextActionOut(
+                stage_number=7,
+                stage_key="completed",
+                stage_title="Assignment Complete",
+                objective="All implementation, testing, review, and teach-back criteria verified.",
+                next_action="Request your next engineering assignment when ready.",
+                cta_label="Next Assignment",
+                cta_action="next_task",
+            )
+
+        if task.status == "Abandoned":
+            return NextActionOut(
+                stage_number=1,
+                stage_key="assignment",
+                stage_title="Assignment Closed",
+                objective="This ticket was abandoned.",
+                next_action="Generate or select another engineering ticket.",
+                cta_label="View Tasks",
+                cta_action="next_task",
+            )
+
+        if task.status == "Available" or task.workspace_id is None:
+            return NextActionOut(
+                stage_number=1,
+                stage_key="assignment",
+                stage_title="1. Assignment",
+                objective="Read the engineering ticket and prepare your local workspace.",
+                next_action="Click Start Working to create your starter codebase and open it in VS Code.",
+                cta_label="Start Working",
+                cta_action="start_working",
+                target_file=first_file,
+            )
+
+        latest_plan = (
+            db.scalar(
+                select(TaskPlan).where(TaskPlan.task_id == task.id).order_by(TaskPlan.id.desc()).limit(1)
+            )
+            if db is not None
+            else None
+        )
+        latest_test = (
+            db.scalar(
+                select(TaskTestRun).where(TaskTestRun.task_id == task.id).order_by(TaskTestRun.id.desc()).limit(1)
+            )
+            if db is not None
+            else None
+        )
+        latest_review = (
+            db.scalar(
+                select(TaskReview).where(TaskReview.task_id == task.id).order_by(TaskReview.id.desc()).limit(1)
+            )
+            if db is not None
+            else None
+        )
+        latest_tb = (
+            db.scalar(
+                select(TaskTeachBack)
+                .where(TaskTeachBack.task_id == task.id)
+                .order_by(TaskTeachBack.id.desc())
+                .limit(1)
+            )
+            if db is not None
+            else None
+        )
+
+        if task.status == "Changes Requested" or (
+            latest_review is not None and latest_review.overall_outcome == "changes_requested"
+        ):
+            return NextActionOut(
+                stage_number=6,
+                stage_key="review",
+                stage_title="6. Review & Revision",
+                objective="Address senior engineer review comments and verify fixes.",
+                next_action="Update your code based on review feedback, re-run tests, and resubmit.",
+                cta_label="Submit Revision",
+                cta_action="submit_review",
+                target_file=first_file,
+            )
+
+        if latest_review is not None and latest_review.overall_outcome == "approved":
+            if latest_tb is not None and bool(latest_tb.passed):
+                return NextActionOut(
+                    stage_number=7,
+                    stage_key="teach_back",
+                    stage_title="7. Teach-back Passed",
+                    objective="Your implementation and explanation are both approved.",
+                    next_action="Mark the assignment Completed to record your skill progress.",
+                    cta_label="Complete Assignment",
+                    cta_action="complete_task",
+                )
+            return NextActionOut(
+                stage_number=7,
+                stage_key="teach_back",
+                stage_title="7. Teach-back",
+                objective="Demonstrate your understanding of the fix and trade-offs.",
+                next_action="Answer the mentor's teach-back questions to verify conceptual mastery.",
+                cta_label="Start Teach-back",
+                cta_action="teach_back",
+            )
+
+        if not task.learner_notes.strip() and latest_plan is None:
+            return NextActionOut(
+                stage_number=2,
+                stage_key="investigation",
+                stage_title="2. Investigation",
+                objective="Understand the existing codebase and locate the root cause.",
+                next_action=f"Open {first_file} in the editor or VS Code and record your investigation notes.",
+                cta_label=f"Inspect {first_file}",
+                cta_action="open_file",
+                target_file=first_file,
+            )
+
+        if latest_plan is None or not bool(latest_plan.mentor_approved):
+            return NextActionOut(
+                stage_number=3,
+                stage_key="planning",
+                stage_title="3. Planning",
+                objective="Explain how you intend to solve the problem before editing.",
+                next_action="Submit your implementation plan for mentor review.",
+                cta_label="Submit Plan",
+                cta_action="submit_plan",
+                target_file=first_file,
+            )
+
+        if latest_test is None:
+            return NextActionOut(
+                stage_number=4,
+                stage_key="implementation",
+                stage_title="4. Implementation",
+                objective="Implement your fix cleanly in the starter repository.",
+                next_action="Edit the relevant files in VS Code or the built-in editor, then run tests.",
+                cta_label="Run Tests",
+                cta_action="run_tests",
+                target_file=first_file,
+            )
+
+        if not bool(latest_test.passed):
+            return NextActionOut(
+                stage_number=5,
+                stage_key="testing",
+                stage_title="5. Testing",
+                objective="Verify your changes against the test suite.",
+                next_action="Tests failed — inspect the failure output, refine your code, and re-run tests.",
+                cta_label="Re-run Tests",
+                cta_action="run_tests",
+                target_file=first_file,
+            )
+
+        return NextActionOut(
+            stage_number=6,
+            stage_key="review",
+            stage_title="6. Code Review",
+            objective="Submit your tested implementation for senior engineer review.",
+            next_action="Tests are passing! Submit your diff and explanation for code review.",
+            cta_label="Submit for Review",
+            cta_action="submit_review",
+            target_file=first_file,
+        )
+
+    def _to_out(self, task: EngineeringTask, db: Session | None = None) -> EngineeringTaskOut:
         criteria = _loads_list(task.acceptance_criteria_json)
         verified = _loads_list(task.verified_requirements_json)
         pct = int(round((len(verified) / len(criteria)) * 100)) if criteria else (100 if task.status == "Completed" else 0)
@@ -325,6 +505,12 @@ class TaskService:
             hints_used_count=task.hints_used_count,
             max_hint_level_used=task.max_hint_level_used,
             workflow_stage=task.workflow_stage,
+            assignment_category=task.assignment_category,
+            starter_template_slug=task.starter_template_slug,
+            workspace_id=task.workspace_id,
+            workspace_path=task.workspace_path,
+            run_instructions=task.run_instructions,
+            next_action=self._derive_next_action(task, db=db),
             created_at=task.created_at,
             updated_at=task.updated_at,
         )
@@ -500,6 +686,11 @@ class TaskService:
                 assessment_rubric=["Correctness", "Edge-case handling", "Technical explanation"],
             )
 
+        matched_tpl = select_template_for_task(
+            topic_slug=chosen.slug,
+            technical_domain=payload.technical_domain,
+        )
+
         task = EngineeringTask(
             ticket_key=self._next_ticket_key(db),
             title=payload.title,
@@ -515,7 +706,9 @@ class TaskService:
             background_info=payload.background_info,
             required_investigation_json=_dumps_list(payload.required_investigation),
             documentation_refs_json=_dumps_list(payload.documentation_refs),
-            relevant_files_json=_dumps_list(payload.relevant_files),
+            relevant_files_json=_dumps_list(
+                payload.relevant_files if self._settings.is_gemini_configured else list(matched_tpl.relevant_files)
+            ),
             implementation_requirements_json=_dumps_list(payload.implementation_requirements),
             constraints_json=_dumps_list(payload.constraints),
             acceptance_criteria_json=_dumps_list(payload.acceptance_criteria),
@@ -524,11 +717,18 @@ class TaskService:
             estimated_effort=payload.estimated_effort,
             assessment_rubric_json=_dumps_list(payload.assessment_rubric),
             status="Available",
+            assignment_category=matched_tpl.category,
+            starter_template_slug=matched_tpl.slug,
+            run_instructions=matched_tpl.run_instructions,
         )
         db.add(task)
         db.commit()
         db.refresh(task)
-        return self._to_out(task)
+
+        # Prepare starter repository immediately so the ticket is ready to work on
+        starter_svc = StarterRepoService(self._settings, RepoService())
+        starter_svc.ensure_assignment_workspace(db, task)
+        return self._to_out(task, db=db)
 
     # --- Task Queries & Lifecycle ---
 
@@ -547,7 +747,7 @@ class TaskService:
         if difficulty:
             stmt = stmt.where(EngineeringTask.difficulty == difficulty)
         rows = list(db.scalars(stmt).all())
-        return [self._to_out(r) for r in rows]
+        return [self._to_out(r, db=db) for r in rows]
 
     def get_task_detail(self, db: Session, task_id: int) -> TaskDetailOut:
         task = db.get(EngineeringTask, task_id)
@@ -579,12 +779,105 @@ class TaskService:
             ).all()
         )
         return TaskDetailOut(
-            task=self._to_out(task),
+            task=self._to_out(task, db=db),
             hints=[TaskHintOut.model_validate(h) for h in hints],
             reviews=[self._to_review_out(r) for r in reviews],
             plans=[self._to_plan_out(p) for p in plans],
             test_runs=[self._to_test_run_out(tr) for tr in test_runs],
             teach_backs=[self._to_teach_back_out(tb) for tb in teach_backs],
+        )
+
+    def start_working(
+        self,
+        db: Session,
+        task_id: int,
+        *,
+        open_vscode: bool = True,
+    ) -> StartWorkingOut:
+        """Ensure starter workspace exists, activate the task, and optionally open VS Code."""
+        task = db.get(EngineeringTask, task_id)
+        if task is None:
+            raise TaskWorkflowError(f"Task {task_id} not found.")
+        if task.status in {"Completed", "Abandoned"}:
+            raise TaskWorkflowError(f"Cannot start working on a {task.status} task.")
+
+        if task.status == "Available":
+            self.transition_task(db, task_id, "Assigned", reason="Learner started working")
+            self.transition_task(db, task_id, "In Progress", reason="Workspace opened")
+        elif task.status == "Assigned":
+            self.transition_task(db, task_id, "In Progress", reason="Workspace opened")
+
+        db.refresh(task)
+        starter_svc = StarterRepoService(self._settings, RepoService())
+        ws = starter_svc.ensure_assignment_workspace(db, task)
+
+        vscode_opened = False
+        vscode_message = "VS Code launch skipped."
+        if open_vscode:
+            res = open_workspace_in_vscode(db, self._settings, ws.root_path)
+            vscode_opened = res.opened
+            vscode_message = res.message
+
+        return StartWorkingOut(
+            task=self._to_out(task, db=db),
+            workspace_id=ws.id,
+            workspace_path=ws.root_path,
+            vscode_opened=vscode_opened,
+            vscode_message=vscode_message,
+        )
+
+    def run_workspace_tests(self, db: Session, task_id: int) -> RunTestsOut:
+        """Explicitly run pytest inside the task's registered assignment workspace."""
+        task = db.get(EngineeringTask, task_id)
+        if task is None:
+            raise TaskWorkflowError(f"Task {task_id} not found.")
+        if not task.workspace_path:
+            raise TaskWorkflowError("Task has no starter workspace yet. Click Start Working first.")
+
+        ws_dir = Path(task.workspace_path).resolve()
+        assignments_root = (Path(self._settings.forge_workspace_dir).resolve() / "assignments").resolve()
+        if not ws_dir.exists() or not ws_dir.is_dir():
+            raise TaskWorkflowError("Assignment workspace directory does not exist on disk.")
+        if not ws_dir.is_relative_to(assignments_root):
+            raise TaskWorkflowError("Refusing to execute tests outside FORGE_WORKSPACE/assignments.")
+
+        timed_out = False
+        exit_code = 1
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "pytest", "-v"],
+                cwd=str(ws_dir),
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=self._settings.test_execution_timeout_seconds,
+            )
+            exit_code = proc.returncode
+            combined = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
+        except subprocess.TimeoutExpired as exc:
+            timed_out = True
+            combined = f"Test execution timed out after {self._settings.test_execution_timeout_seconds}s.\n{exc.stdout or ''}"
+
+        output_summary = combined.strip()[:8000] or "(no output)"
+        passed = exit_code == 0 and not timed_out
+
+        row = TaskTestRun(
+            task_id=task.id,
+            test_scope="pytest -v (assignment workspace)",
+            passed=1 if passed else 0,
+            output_summary=output_summary,
+            learner_explanation="Automated workspace test run",
+        )
+        db.add(row)
+        task.workflow_stage = "7_code_review" if passed else "6_testing"
+        task.current_stage = "LEVEL 5 — Code Review" if passed else "LEVEL 4 — Testing"
+        db.commit()
+        db.refresh(row)
+
+        return RunTestsOut(
+            test_run=self._to_test_run_out(row),
+            exit_code=exit_code,
+            timed_out=timed_out,
         )
 
     def _to_plan_out(self, row: TaskPlan) -> TaskPlanOut:
